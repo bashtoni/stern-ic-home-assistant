@@ -3,9 +3,9 @@ name = "stern-insider-connected"
 version = "0.0.13"
 description = "Home Assistant custom integration for Stern Insider Connected pinball leaderboards"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
-    "homeassistant>=2024.1.0",
+    "homeassistant>=2025.8.0",
 ]
 
 [project.optional-dependencies]
@@ -21,7 +21,7 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint]
@@ -41,4 +41,6 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["custom_components.stern_insider_connected"]
+combine-as-imports = true
+force-sort-within-sections = true
+known-first-party = ["custom_components", "homeassistant"]

@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "sensor": {
+      "code_version": {
+        "default": "mdi:chip"
+      },
+      "tech_alerts": {
+        "default": "mdi:wrench-clock"
+      }
+    }
+  }
+}

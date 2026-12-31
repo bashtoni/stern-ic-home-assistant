@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from unittest.mock import AsyncMock, patch
-
 import pytest
 
 from custom_components.stern_insider_connected.models import HighScore, Machine
@@ -81,19 +78,3 @@ def mock_high_scores() -> list[HighScore]:
             avatar_url=None,
         ),
     ]
-
-
-@pytest.fixture
-def mock_api() -> Generator[AsyncMock, None, None]:
-    """Mock the Stern API client."""
-    with patch(
-        "custom_components.stern_insider_connected.api.SternInsiderConnectedAPI",
-        autospec=True,
-    ) as mock:
-        client = mock.return_value
-        client.authenticate = AsyncMock(return_value=True)
-        client.validate_credentials = AsyncMock(return_value=True)
-        client.get_machines = AsyncMock(return_value=[])
-        client.get_high_scores = AsyncMock(return_value=[])
-        client.close = AsyncMock()
-        yield client
