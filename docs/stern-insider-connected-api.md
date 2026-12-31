@@ -16,31 +16,37 @@ The Stern Insider Connected platform consists of several API endpoints:
 
 ### Login
 
-Stern uses a Next.js-based authentication system. The login endpoint expects a specific format.
+Stern uses OpenID Connect, hosted at `auth.sternpinball.com`.
 
-**Endpoint:** `POST https://insider.sternpinball.com/login`
+The website uses the authorization code flow and keeps its tokens in local storage under a key starting with `user:`. Password sign-in is not among the grant types Stern advertises.
 
-**Headers:**
-```http
-Content-Type: text/plain;charset=UTF-8
-Next-Action: 9d2cf818afff9e2c69368771b521d93585a10433
-Next-Router-State-Tree: %5B%22%22%2C%7B%22children%22%3A%5B%22login%22%2C%7B%22children%22%3A%5B%22__PAGE__%22%2C%7B%7D%2C%22%2Flogin%22%2C%22refresh%22%5D%7D%5D%7D%2Cnull%2Cnull%2Ctrue%5D
-```
+Stern only accepts its own site as a redirect address, so this integration cannot receive the code directly. Instead:
 
-**Request Body:** JSON array containing username and password
-```json
-["username", "password"]
-```
+1. It creates a sign-in link using PKCE, with `https://insider.sternpinball.com/auth/callback` as the redirect address.
+2. The user signs in. Stern's callback page does not recognise the `state` value, so it keeps loading without using the code.
+3. The user pastes that page's address into Home Assistant, which exchanges the `code` for tokens at the token endpoint with `grant_type=authorization_code`.
 
-**Response:**
-- On success, the response body contains `"authenticated": true`
-- The `Set-Cookie` header contains `spb-insider-token` which is the Bearer token for subsequent requests
+**Discovery:** `GET https://auth.sternpinball.com/P3HEU9eRz5zrjI8c28n88adIDzyI/.well-known/openid-configuration`
+
+### Token Refresh
+
+**Endpoint:** `POST https://auth.sternpinball.com/oauth2/v1/P3HEU9eRz5zrjI8c28n88adIDzyI/token`
+
+**Request Body** (form encoded):
+
+| Field | Value |
+|-------|-------|
+| `grant_type` | `refresh_token` |
+| `refresh_token` | The current refresh token |
+| `client_id` | `P3HEU9eRz5zrjI8c28n88adIDzyI` |
+
+**Response:** JSON containing `access_token`, `expires_in` and a replacement `refresh_token`. A rejected token gives status 400 with `"error": "invalid_grant"`.
 
 ### Token Management
 
-- **Token Expiry:** 30 minutes (recommended refresh interval)
-- **Storage:** The token should be stored along with any cookies received during login
-- **Usage:** Include as Bearer token in Authorization header
+- **Access token expiry:** 10 minutes
+- **Refresh token:** Replaced on every use, so store the new one each time
+- **Usage:** Include the access token as a Bearer token in the Authorization header
 
 ### Request Headers for API Calls
 
@@ -240,7 +246,7 @@ Retrieves team/player information including avatars for a specific location.
 ### Retry Logic
 
 When receiving a 401 or 403 response:
-1. Perform a fresh login to obtain a new token
+1. Use the refresh token to obtain a new access token
 2. Retry the original request with the new token
 3. Limit retries to 2 attempts to avoid infinite loops
 

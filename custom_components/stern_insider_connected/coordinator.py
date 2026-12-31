@@ -6,11 +6,12 @@ from datetime import timedelta
 import logging
 from typing import Any
 
+import aiohttp
+
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -20,6 +21,7 @@ from .api import (
     SternInsiderConnectedAPI,
 )
 from .const import (
+    CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -30,38 +32,38 @@ from .models import HighScore, Machine
 _LOGGER = logging.getLogger(__name__)
 
 
+type SternConfigEntry = ConfigEntry[SternInsiderConnectedCoordinator]
+
+
 class SternInsiderConnectedCoordinator(DataUpdateCoordinator[dict[str, Machine]]):
     """Coordinator for fetching Stern Insider Connected data."""
 
-    config_entry: ConfigEntry
+    config_entry: SternConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: SternConfigEntry) -> None:
         """Initialise the coordinator."""
-        self.entry = entry
-        self._api: SternInsiderConnectedAPI | None = None
-        self._previous_scores: dict[str, dict[int, str]] = {}  # machine_id -> {rank: score_id}
-
-        # Get scan interval from options or use default
         scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=timedelta(minutes=scan_interval),
         )
+        self.api = SternInsiderConnectedAPI(
+            refresh_token=entry.data.get(CONF_REFRESH_TOKEN, ""),
+            session=async_create_clientsession(hass, cookie_jar=aiohttp.DummyCookieJar()),
+            on_refresh_token=self._store_refresh_token,
+        )
+        self._previous_scores: dict[str, dict[int, str]] = {}  # machine_id -> {rank: score_id}
 
-    @property
-    def api(self) -> SternInsiderConnectedAPI:
-        """Get the API client, creating it if necessary."""
-        if self._api is None:
-            session = async_get_clientsession(self.hass)
-            self._api = SternInsiderConnectedAPI(
-                username=self.entry.data[CONF_USERNAME],
-                password=self.entry.data[CONF_PASSWORD],
-                session=session,
-            )
-        return self._api
+    @callback
+    def _store_refresh_token(self, refresh_token: str) -> None:
+        """Save a replacement refresh token."""
+        self.hass.config_entries.async_update_entry(
+            self.config_entry,
+            data={**self.config_entry.data, CONF_REFRESH_TOKEN: refresh_token},
+        )
 
     async def _async_update_data(self) -> dict[str, Machine]:
         """Fetch data from the Stern API."""
@@ -89,9 +91,7 @@ class SternInsiderConnectedCoordinator(DataUpdateCoordinator[dict[str, Machine]]
             return result
 
         except SternAuthenticationError as err:
-            raise ConfigEntryAuthFailed(
-                "Authentication failed - please re-authenticate"
-            ) from err
+            raise ConfigEntryAuthFailed(str(err)) from err
         except SternConnectionError as err:
             raise UpdateFailed(f"Failed to connect to Stern API: {err}") from err
         except SternAPIError as err:
@@ -123,9 +123,7 @@ class SternInsiderConnectedCoordinator(DataUpdateCoordinator[dict[str, Machine]]
         # Update stored scores for next comparison
         self._previous_scores[machine_id] = current
 
-    def _fire_new_score_event(
-        self, machine: Machine, score: HighScore, is_new_entry: bool
-    ) -> None:
+    def _fire_new_score_event(self, machine: Machine, score: HighScore, is_new_entry: bool) -> None:
         """Fire an event for a new high score."""
         event_data: dict[str, Any] = {
             "machine_id": machine.machine_id,

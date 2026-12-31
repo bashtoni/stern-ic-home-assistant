@@ -3,28 +3,35 @@
     "step": {
       "user": {
         "title": "Stern Insider Connected",
-        "description": "Enter your Stern Insider Connected credentials.",
+        "description": "1. [Sign in on Stern's website]({sign_in_url}).\n2. Wait for the page that keeps loading. This is expected.\n3. Copy that page's full address and paste it below.",
         "data": {
-          "username": "Username",
-          "password": "Password"
+          "redirect_address": "Page address"
+        },
+        "data_description": {
+          "redirect_address": "The whole address, including the part after the question mark"
         }
       },
       "reauth_confirm": {
-        "title": "Re-authenticate",
-        "description": "Please enter the new password for {username}.",
+        "title": "Sign in to Stern again",
+        "description": "Your Stern sign-in has expired.\n\n1. [Sign in on Stern's website]({sign_in_url}).\n2. Wait for the page that keeps loading. This is expected.\n3. Copy that page's full address and paste it below.",
         "data": {
-          "password": "Password"
+          "redirect_address": "[%key:component::stern_insider_connected::config::step::user::data::redirect_address%]"
+        },
+        "data_description": {
+          "redirect_address": "[%key:component::stern_insider_connected::config::step::user::data_description::redirect_address%]"
         }
       }
     },
     "error": {
-      "invalid_auth": "Invalid username or password",
+      "invalid_auth": "Stern rejected the sign-in. Use the link above to try again.",
       "cannot_connect": "Failed to connect to Stern Insider Connected",
-      "unknown": "An unexpected error occurred"
+      "unknown": "An unexpected error occurred",
+      "invalid_address": "This address is not from the sign-in link above. Copy the full address of the page that keeps loading."
     },
     "abort": {
       "already_configured": "This account is already configured",
-      "reauth_successful": "Re-authentication was successful"
+      "reauth_successful": "Re-authentication was successful",
+      "wrong_account": "You signed in to a different Stern account"
     }
   },
   "options": {
