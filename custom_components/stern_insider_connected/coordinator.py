@@ -39,7 +39,7 @@ class SternInsiderConnectedCoordinator(DataUpdateCoordinator[dict[str, Machine]]
         """Initialise the coordinator."""
         self.entry = entry
         self._api: SternInsiderConnectedAPI | None = None
-        self._previous_scores: dict[str, dict[int, str]] = {}  # machine_id -> {rank: score_id}
+        self._previous_scores: dict[str, set[str]] = {}  # machine_id -> score IDs
 
         # Get scan interval from options or use default
         scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
@@ -100,17 +100,15 @@ class SternInsiderConnectedCoordinator(DataUpdateCoordinator[dict[str, Machine]]
     def _check_new_scores(self, machine: Machine, high_scores: list[HighScore]) -> None:
         """Check for new high scores and fire events."""
         machine_id = machine.machine_id
-        previous = self._previous_scores.get(machine_id, {})
-        current: dict[int, str] = {}
+        previous = self._previous_scores.get(machine_id)
+
+        # Ignore a temporarily empty list, or every score would look new next time
+        if not high_scores and previous:
+            return
 
         for score in high_scores:
-            current[score.rank] = score.score_id
-
-            # Check if this is a new score
-            previous_score_id = previous.get(score.rank)
-            is_new_entry = previous_score_id is not None and previous_score_id != score.score_id
-
-            if is_new_entry:
+            # The first update only sets the baseline
+            if previous is not None and score.score_id not in previous:
                 _LOGGER.info(
                     "New high score detected: %s scored %d on %s (rank %d)",
                     score.player_name,
@@ -121,7 +119,7 @@ class SternInsiderConnectedCoordinator(DataUpdateCoordinator[dict[str, Machine]]
                 self._fire_new_score_event(machine, score, is_new_entry=True)
 
         # Update stored scores for next comparison
-        self._previous_scores[machine_id] = current
+        self._previous_scores[machine_id] = {score.score_id for score in high_scores}
 
     def _fire_new_score_event(
         self, machine: Machine, score: HighScore, is_new_entry: bool
