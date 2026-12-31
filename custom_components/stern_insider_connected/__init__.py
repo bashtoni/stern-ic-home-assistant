@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 
@@ -12,6 +11,7 @@ from homeassistant.components.lovelace.resources import ResourceStorageCollectio
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_loaded_integration
 
 from .const import DOMAIN
 from .coordinator import SternInsiderConnectedCoordinator
@@ -36,24 +36,28 @@ async def _async_register_lovelace_resource(hass: HomeAssistant) -> None:
         _LOGGER.debug("Lovelace not in storage mode, manual resource registration required")
         return
 
-    # Check if resource already registered
-    for resource in resources.async_items():
-        if resource.get("url", "").startswith(CARD_URL):
-            _LOGGER.debug("Stern Leaderboard card resource already registered")
-            return
+    # Resources load lazily, so the list is empty until something requests it
+    await resources.async_get_info()
+    registered = [
+        resource
+        for resource in resources.async_items()
+        if resource["url"].partition("?")[0] == CARD_URL
+    ]
 
-    # Read version from manifest
-    manifest_path = Path(__file__).parent / "manifest.json"
-    version = "0.0.0"
-    if manifest_path.exists():
-        with manifest_path.open() as f:
-            manifest = json.load(f)
-            version = manifest.get("version", version)
-
-    # Register the resource
+    # Include the version so browsers fetch the card again after an update
+    version = async_get_loaded_integration(hass, DOMAIN).version
     resource_url = f"{CARD_URL}?v={version}"
-    await resources.async_create_item({"res_type": "module", "url": resource_url})
-    _LOGGER.info("Registered Stern Leaderboard card as Lovelace resource: %s", resource_url)
+
+    if not registered:
+        await resources.async_create_item({"res_type": "module", "url": resource_url})
+        return
+
+    current, *duplicates = registered
+    if current["url"] != resource_url:
+        await resources.async_update_item(current["id"], {"url": resource_url})
+    # Earlier releases could register the card more than once
+    for duplicate in duplicates:
+        await resources.async_delete_item(duplicate["id"])
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
