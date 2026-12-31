@@ -133,7 +133,15 @@ Retrieves detailed information about a specific machine.
 |-----------|------|-------------|
 | `machine_id` | number | The machine ID from the machines list |
 
-**Response:** Detailed machine object (structure extends the basic machine object from the list endpoint)
+**Response:** Detailed machine object. The integration uses:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `code_version` | string | Installed game code version |
+| `total_active_tech_alerts` | number | Number of active tech alerts |
+| `last_seven_day_tech_alerts` | array | Alerts with `name`, `message`, `date_of_event` and `date_received` |
+
+> **Privacy:** The response also contains the street address, coordinates, IP and MAC addresses and serial number. Do not log it or expose it as attributes.
 
 ---
 
@@ -201,7 +209,7 @@ Retrieves team/player information including avatars for a specific location.
 **Query Parameters:**
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `location_id` | number | The location ID from a machine's address |
+| `location_id` | number | The location ID from a machine's address. Required: omitting it gives status 403 |
 
 **Response:**
 ```json

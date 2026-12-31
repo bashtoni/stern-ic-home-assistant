@@ -8,6 +8,7 @@ A Home Assistant custom integration for displaying Stern Insider Connected pinba
 
 - Display high scores from your Stern Insider Connected pinball machines
 - Each machine appears as a device with sensors for the top 5 scores (Grand Champion through High Score #4)
+- See whether each machine is online or out of service, when it was last played, its code version and its active tech alerts
 - Fire events when new high scores are detected for use in automations
 - Configurable polling interval (30 minutes to 24 hours)
 
@@ -119,6 +120,18 @@ show_rank_names: true
 compact: false
 use_gradient: true
 ```
+
+## Machine Entities
+
+Each machine also has these entities, updated at the polling interval:
+
+| Entity | Description |
+|--------|-------------|
+| Online | Whether the machine is connected to Stern |
+| Out of service | Whether the machine is marked as out of service |
+| Last played | When the machine was last played |
+| Active tech alerts | Number of active tech alerts. The `recent_alerts` attribute holds the five latest from the last seven days |
+| Code version | Installed game code version |
 
 ## Sensor Attributes
 

@@ -72,9 +72,12 @@ class SternInsiderConnectedCoordinator(DataUpdateCoordinator[dict[str, Machine]]
 
             # Fetch high scores for each machine
             result: dict[str, Machine] = {}
+            avatars: dict[int, dict[str, str]] = {}  # location_id -> avatars
             for machine in machines:
+                await self._async_add_details(machine)
                 try:
                     high_scores = await self.api.get_high_scores(machine.machine_id)
+                    await self._async_add_avatars(machine, high_scores, avatars)
                     machine.high_scores = high_scores
                     result[machine.machine_id] = machine
 
@@ -96,6 +99,32 @@ class SternInsiderConnectedCoordinator(DataUpdateCoordinator[dict[str, Machine]]
             raise UpdateFailed(f"Failed to connect to Stern API: {err}") from err
         except SternAPIError as err:
             raise UpdateFailed(f"Error fetching data: {err}") from err
+
+    async def _async_add_details(self, machine: Machine) -> None:
+        """Add details to a machine, leaving them unknown on failure."""
+        try:
+            machine.details = await self.api.get_machine_details(machine.machine_id)
+        except SternAPIError as err:
+            _LOGGER.debug("Failed to fetch details for %s: %s", machine.name, err)
+
+    async def _async_add_avatars(
+        self,
+        machine: Machine,
+        high_scores: list[HighScore],
+        avatars: dict[int, dict[str, str]],
+    ) -> None:
+        """Fill in missing avatars from the players at the machine's location."""
+        location_id = machine.location_id
+        if location_id is None:
+            return
+        if location_id not in avatars:
+            avatars[location_id] = {}
+            try:
+                avatars[location_id] = await self.api.get_avatars(location_id)
+            except SternAPIError as err:
+                _LOGGER.debug("Failed to fetch avatars for %s: %s", machine.name, err)
+        for score in high_scores:
+            score.avatar_url = score.avatar_url or avatars[location_id].get(score.player_username)
 
     def _check_new_scores(self, machine: Machine, high_scores: list[HighScore]) -> None:
         """Check for new high scores and fire events."""

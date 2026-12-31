@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections.abc import Callable
+from datetime import UTC, datetime
 import json
 import logging
 import secrets
@@ -18,6 +19,7 @@ from homeassistant.helpers.config_entry_oauth2_flow import LocalOAuth2Implementa
 
 from .const import (
     API_HIGH_SCORES_URL,
+    API_MACHINE_DETAILS_URL,
     API_MACHINES_URL,
     API_TEAMS_URL,
     DEFAULT_TOKEN_LIFETIME,
@@ -29,7 +31,7 @@ from .const import (
     SITE_URL,
     TOKEN_EXPIRY_BUFFER,
 )
-from .models import HighScore, Machine, Team, TeamMember
+from .models import HighScore, Machine, MachineDetails, TechAlert
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -89,6 +91,17 @@ class SternSignIn:
         if query.get("state") != [self._state]:
             raise SternInvalidAddressError("The address is from a different sign-in")
         return query["code"][0]
+
+
+def _parse_datetime(value: Any) -> datetime | None:
+    """Parse a timestamp from Stern, assuming UTC if it has no offset."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _jwt_subject(token: str) -> str | None:
@@ -300,6 +313,10 @@ class SternInsiderConnectedAPI:
                 background_image_url=title.get("primary_background"),
                 gradient_start=title.get("gradient_start"),
                 gradient_stop=title.get("gradient_stop"),
+                location_id=(item.get("address") or {}).get("location_id"),
+                online=item.get("online"),
+                out_of_service=item.get("out_of_service"),
+                last_played=_parse_datetime(item.get("last_played")),
             )
             machines.append(machine)
 
@@ -335,27 +352,29 @@ class SternInsiderConnectedAPI:
 
         return high_scores[:5]
 
-    async def get_teams(self) -> list[Team]:
-        """Get all teams for the authenticated user."""
-        data = await self._request("GET", API_TEAMS_URL)
+    async def get_machine_details(self, machine_id: str) -> MachineDetails:
+        """Get the code version and tech alerts for a specific machine."""
+        data = await self._request("GET", f"{API_MACHINE_DETAILS_URL}/{machine_id}")
 
-        teams = []
-        for item in data.get("teams", data if isinstance(data, list) else []):
-            members = []
-            for member_data in item.get("members", []):
-                member = TeamMember(
-                    user_id=str(member_data.get("id", member_data.get("userId", ""))),
-                    username=member_data.get("username", ""),
-                    display_name=member_data.get("displayName", member_data.get("name", "")),
-                    avatar_url=member_data.get("avatarUrl", member_data.get("avatar_url")),
+        # The response includes private location and network details: do not expose it
+        return MachineDetails(
+            code_version=data.get("code_version") or None,
+            active_tech_alerts=data.get("total_active_tech_alerts"),
+            recent_tech_alerts=[
+                TechAlert(
+                    name=alert.get("name") or "",
+                    message=alert.get("message") or "",
+                    date=alert.get("date_of_event"),
                 )
-                members.append(member)
+                for alert in data.get("last_seven_day_tech_alerts") or []
+            ],
+        )
 
-            team = Team(
-                team_id=str(item.get("id", item.get("teamId", ""))),
-                name=item.get("name", "Unknown Team"),
-                members=members,
-            )
-            teams.append(team)
-
-        return teams
+    async def get_avatars(self, location_id: int) -> dict[str, str]:
+        """Get avatar URLs, keyed by username, for the players at a location."""
+        data = await self._request("GET", f"{API_TEAMS_URL}?location_id={location_id}")
+        return {
+            member["username"]: member["avatar_url"]
+            for member in data.get("team") or []
+            if member.get("username") and member.get("avatar_url")
+        }

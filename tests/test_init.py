@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from copy import deepcopy
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 from typing import Any
@@ -28,13 +29,25 @@ from custom_components.stern_insider_connected.const import (
 from custom_components.stern_insider_connected.models import (
     HighScore,
     Machine,
+    MachineDetails,
+    TechAlert,
 )
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER, ConfigEntryState
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 
 API = "custom_components.stern_insider_connected.api.SternInsiderConnectedAPI"
 COMPONENT = Path(__file__).parents[1] / "custom_components" / DOMAIN
+DETAILS = MachineDetails(
+    code_version="1.2.3",
+    active_tech_alerts=2,
+    recent_tech_alerts=[
+        TechAlert(name=f"Alert {day}", message="Check", date=f"2026-12-{day}")
+        for day in range(20, 27)
+    ],
+)
 
 
 @pytest.fixture(autouse=True)
@@ -74,6 +87,8 @@ def authenticate(
         patch(f"{API}.authenticate_with_code", autospec=True, side_effect=_with_code),
         patch(f"{API}.get_machines", autospec=True, side_effect=_get_machines),
         patch(f"{API}.get_high_scores", side_effect=lambda _: deepcopy(mock_high_scores)),
+        patch(f"{API}.get_machine_details", return_value=DETAILS),
+        patch(f"{API}.get_avatars", return_value={"hs1_player": "https://example.com/hs1.jpg"}),
     ):
         yield mock
 
@@ -115,7 +130,8 @@ async def test_user_flow(
     assert entry.state is ConfigEntryState.LOADED
     # Once for the flow, once for the first poll.
     assert entry.data == {CONF_REFRESH_TOKEN: "new++"}
-    assert len(hass.states.async_all("sensor")) == 10
+    assert len(hass.states.async_all("sensor")) == 16
+    assert len(hass.states.async_all("binary_sensor")) == 4
 
 
 @pytest.mark.parametrize(
@@ -259,6 +275,75 @@ async def test_options_flow_reloads(
 
 
 @pytest.mark.usefixtures("authenticate")
+async def test_machine_entities(
+    hass: HomeAssistant,
+    mock_machines: list[Machine],
+) -> None:
+    """Test the machine status entities and avatar lookup."""
+    mock_machines[0].online = True
+    mock_machines[0].out_of_service = False
+    mock_machines[0].location_id = 9
+    mock_machines[0].last_played = datetime(2026, 12, 26, 15, tzinfo=UTC)
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    def state(entity_id: str) -> str:
+        return hass.states.get(entity_id).state
+
+    assert state("binary_sensor.test_machine_online") == "on"
+    assert state("binary_sensor.test_machine_out_of_service") == "off"
+    assert state("binary_sensor.another_machine_online") == "unknown"
+    assert state("sensor.test_machine_last_played") == "2026-12-26T15:00:00+00:00"
+    assert state("sensor.test_machine_code_version") == "1.2.3"
+    alerts = hass.states.get("sensor.test_machine_active_tech_alerts")
+    assert alerts.state == "2"
+    assert alerts.attributes["alerts_last_7_days"] == 7
+    assert [alert["name"] for alert in alerts.attributes["recent_alerts"]] == [
+        f"Alert {day}" for day in range(26, 21, -1)
+    ]
+    second = hass.states.get("sensor.test_machine_high_score_1")
+    assert second.attributes["avatar_url"] == "https://example.com/hs1.jpg"
+    assert second.attributes["player_initials"] == "HS1"
+
+
+@pytest.mark.usefixtures("authenticate")
+async def test_diagnostic_entities(hass: HomeAssistant, entity_registry: er.EntityRegistry) -> None:
+    """Test only the machine health entities are diagnostic."""
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    diagnostic = {
+        entity.entity_id
+        for entity in er.async_entries_for_config_entry(entity_registry, entry.entry_id)
+        if entity.entity_category is EntityCategory.DIAGNOSTIC
+        and ".test_machine_" in entity.entity_id
+    }
+    assert diagnostic == {
+        "binary_sensor.test_machine_online",
+        "binary_sensor.test_machine_out_of_service",
+        "sensor.test_machine_active_tech_alerts",
+        "sensor.test_machine_code_version",
+    }
+
+
+@pytest.mark.usefixtures("authenticate")
+async def test_removed_machine_is_unavailable(
+    hass: HomeAssistant, mock_machines: list[Machine]
+) -> None:
+    """Test entities become unavailable when their machine is removed."""
+    entry = _entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    del mock_machines[1]
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.another_machine_grand_champion").state == "unavailable"
+    assert hass.states.get("binary_sensor.another_machine_online").state == "unavailable"
+    assert hass.states.get("sensor.test_machine_grand_champion").state == "1500000000"
+
+
+@pytest.mark.usefixtures("authenticate")
 async def test_unload(hass: HomeAssistant) -> None:
     """Test unloading the entry."""
     entry = _entry(hass)
@@ -282,3 +367,22 @@ async def test_translations_match() -> None:
         return target
 
     assert expand(strings) == json.loads((COMPONENT / "translations/en.json").read_text())
+
+
+@pytest.mark.usefixtures("authenticate")
+async def test_optional_data_failure(
+    hass: HomeAssistant,
+    mock_machines: list[Machine],
+) -> None:
+    """Test scores still work, without a sign-in prompt, if extras fail."""
+    mock_machines[0].location_id = 9
+    entry = _entry(hass)
+    with (
+        patch(f"{API}.get_machine_details", side_effect=SternAuthenticationError("403")),
+        patch(f"{API}.get_avatars", side_effect=SternConnectionError("503")),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+
+    assert hass.states.get("sensor.test_machine_grand_champion").state == "1500000000"
+    assert hass.states.get("sensor.test_machine_code_version").state == "unknown"
+    assert not hass.config_entries.flow.async_progress()

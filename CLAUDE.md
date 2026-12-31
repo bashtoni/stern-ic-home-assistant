@@ -20,7 +20,9 @@ custom_components/
     config_flow.py       # Configuration UI flow
     const.py             # Constants
     coordinator.py       # Data update coordinator
+    entity.py            # Shared entity base class
     sensor.py            # Sensor entities
+    binary_sensor.py     # Binary sensor entities
     api.py               # Stern API client
 ```
 

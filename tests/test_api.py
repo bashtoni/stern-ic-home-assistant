@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from datetime import UTC, datetime
 from hashlib import sha256
 import json
 from unittest.mock import AsyncMock, MagicMock
@@ -238,6 +239,62 @@ async def test_request_retries_after_unauthorised(
 
     assert [machine.name for machine in result] == ["Godzilla"]
     assert session.post.call_count == 2
+
+
+async def test_get_machines_status(api: SternInsiderConnectedAPI, session: MagicMock) -> None:
+    """Test machine status fields, including unusable timestamps."""
+    session.post.return_value = _response(body=_tokens())
+    machines = [
+        {
+            "id": 1,
+            "online": True,
+            "out_of_service": False,
+            "address": {"location_id": 9},
+            "last_played": played,
+        }
+        for played in ("2026-12-26T09:00:00-06:00", "2026-12-26T15:00:00", "yesterday", None)
+    ]
+    session.request.return_value = _response(body={"user": {"machines": machines}})
+
+    result = await api.get_machines()
+
+    expected = datetime(2026, 12, 26, 15, tzinfo=UTC)
+    assert [machine.last_played for machine in result] == [expected, expected, None, None]
+    assert (result[0].online, result[0].out_of_service, result[0].location_id) == (True, False, 9)
+
+
+async def test_get_machine_details_omits_private_data(
+    api: SternInsiderConnectedAPI, session: MagicMock
+) -> None:
+    """Test only the needed details are kept."""
+    session.post.return_value = _response(body=_tokens())
+    session.request.return_value = _response(
+        body={
+            "code_version": "1.2.3",
+            "total_active_tech_alerts": 1,
+            "last_seven_day_tech_alerts": [
+                {"name": "Switch", "message": "Stuck", "date_of_event": "2026-12-25"}
+            ],
+            "mac_address": "PRIVATE",
+            "location": {"street_address": "PRIVATE"},
+        }
+    )
+
+    details = await api.get_machine_details("1")
+
+    assert (details.code_version, details.active_tech_alerts) == ("1.2.3", 1)
+    assert details.recent_tech_alerts[0].message == "Stuck"
+    assert "PRIVATE" not in repr(details)
+
+
+async def test_get_avatars(api: SternInsiderConnectedAPI, session: MagicMock) -> None:
+    """Test avatars are requested for a location and keyed by username."""
+    session.post.return_value = _response(body=_tokens())
+    team = [{"username": "ann", "avatar_url": "https://a"}, {"username": "bob", "avatar_url": ""}]
+    session.request.return_value = _response(body={"team": team})
+
+    assert await api.get_avatars(9) == {"ann": "https://a"}
+    assert session.request.call_args.args[1].endswith("/game_teams/?location_id=9")
 
 
 class TestAPIExceptions:

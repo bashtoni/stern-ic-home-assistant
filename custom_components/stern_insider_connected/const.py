@@ -15,7 +15,7 @@ OIDC_TOKEN_URL: Final = f"https://auth.sternpinball.com/oauth2/v1/{OIDC_CLIENT_I
 API_BASE_URL: Final = "https://cms.prd.sternpinball.io/api/v1/portal"
 API_GAME_TEAMS_URL: Final = "https://api.prd.sternpinball.io/api/v1/portal"
 API_MACHINES_URL: Final = f"{API_BASE_URL}/user_registered_machines/"
-API_MACHINE_DETAILS_URL: Final = f"{API_BASE_URL}/game_machines/{{machine_id}}"
+API_MACHINE_DETAILS_URL: Final = f"{API_BASE_URL}/game_machines"
 API_HIGH_SCORES_URL: Final = f"{API_BASE_URL}/game_machine_high_scores/"
 API_TEAMS_URL: Final = f"{API_GAME_TEAMS_URL}/game_teams/"
 

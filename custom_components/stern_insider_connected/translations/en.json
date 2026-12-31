@@ -44,5 +44,29 @@
         }
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "high_score": {
+        "name": "{rank_name}"
+      },
+      "last_played": {
+        "name": "Last played"
+      },
+      "tech_alerts": {
+        "name": "Active tech alerts"
+      },
+      "code_version": {
+        "name": "Code version"
+      }
+    },
+    "binary_sensor": {
+      "online": {
+        "name": "Online"
+      },
+      "out_of_service": {
+        "name": "Out of service"
+      }
+    }
   }
 }
