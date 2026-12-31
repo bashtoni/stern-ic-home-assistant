@@ -333,19 +333,23 @@ class SternInsiderConnectedAPI:
 
         for idx, item in enumerate(scores_list):
             # Get user info
-            user: dict[str, Any] = item.get("user", {})
+            user: dict[str, Any] = item.get("user") or {}
             # Score is a string in the API response
             score_value = item.get("score", "0")
             if isinstance(score_value, str):
                 score_value = int(score_value) if score_value.isdigit() else 0
 
+            username = user.get("username") or ""
+            initials = user.get("initials") or "???"
+
             score = HighScore(
-                score_id=str(idx + 1),
+                # The API provides no score ID
+                score_id=f"{username or initials}-{score_value}",
                 rank=idx + 1,
                 score=score_value,
-                player_name=user.get("username", "Unknown"),
-                player_username=user.get("username", ""),
-                player_initials=user.get("initials", "???"),
+                player_name=username or "Unknown",
+                player_username=username,
+                player_initials=initials,
                 avatar_url=user.get("avatar_url") or None,
             )
             high_scores.append(score)
